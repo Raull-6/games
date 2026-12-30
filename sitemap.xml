@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://raull-6.github.io/games/</loc></url>
+  <url><loc>https://raull-6.github.io/games/hanbunko/</loc></url>
+  <url><loc>https://raull-6.github.io/games/oshikura-penguin/</loc></url>
+  <url><loc>https://raull-6.github.io/games/girigiri-omusubi/</loc></url>
   <url><loc>https://raull-6.github.io/games/bakoon/</loc></url>
   <url><loc>https://raull-6.github.io/games/free-kick/</loc></url>
 </urlset>

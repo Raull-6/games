@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<!-- Google tag -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PLZDZ4T7"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>はんぶんこ｜クッキーを原子になるまで半分に切るゲーム</title>
+<meta name="description" content="クッキーを指でスパッと半分に。切るたびに小さくなって、米粒、髪の毛、ウイルスのサイズへ。何回はんぶんこできる？">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://raull-6.github.io/games/hanbunko/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="はんぶんこ">
+<meta property="og:description" content="クッキーを半分に切り続ける。米粒、髪の毛、ウイルス。どこまで小さくできる？">
+<meta property="og:url" content="https://raull-6.github.io/games/hanbunko/">
+<meta property="og:image" content="https://raull-6.github.io/games/assets/hanbunko.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--ink:#4a2413; --bg:#ffc9c2; --paper:#fffaf0; --btn:#ffd166}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0; overflow:hidden; background:var(--bg); color:var(--ink); font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+canvas{position:fixed; inset:0; width:100%; height:100%; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+.hud{position:fixed; inset:0 0 auto; padding:12px 16px; display:grid; grid-template-columns:1fr auto 1fr; align-items:start; pointer-events:none; font-variant-numeric:tabular-nums; max-width:620px; margin:auto}
+.hud p{margin:0; font-size:.85rem; font-weight:700}
+.hud b{display:block; font-size:1.35rem; line-height:1.3}
+.hud .mid{text-align:center}
+.hud .mid b{font-size:2.7rem; line-height:1.05}
+#mute{justify-self:end; flex:none; pointer-events:auto; min-height:40px; padding:0 12px; font-size:.85rem; border-width:2px}
+#msg{position:fixed; left:0; right:0; bottom:max(14px,4dvh); margin:0; padding:0 18px; text-align:center; pointer-events:none; font-weight:800; font-size:1.2rem; line-height:1.5; word-break:auto-phrase; text-wrap:balance}
+.card{position:fixed; left:50%; bottom:max(18px,5dvh); transform:translateX(-50%); width:min(92vw,400px); background:var(--paper); border-radius:20px; padding:18px; text-align:center}
+.card h1,.card h2{margin:0; font-size:1.5rem; line-height:1.35}
+.card p{margin:8px 0 14px; line-height:1.7; font-size:.97rem; word-break:auto-phrase; text-wrap:balance}
+.acts{display:flex; gap:10px}
+button{flex:1; font:inherit; font-weight:800; min-height:54px; border-radius:14px; border:2.5px solid var(--ink); background:var(--paper); color:var(--ink); cursor:pointer; touch-action:manipulation}
+button.go{background:var(--btn)}
+button:active{transform:translateY(2px)}
+button:disabled{opacity:.4; cursor:default}
+button:focus-visible{outline:3px solid var(--ink); outline-offset:3px}
+canvas{cursor:crosshair}
+.links{margin:12px 0 0; font-size:.85rem}
+.links a{color:inherit; display:inline-block; padding:8px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="クッキーの画面。指でなぞって半分に切る"></canvas>
+<div class="hud" id="hud"><p>切った回数<b id="count">0</b></p><p class="mid" id="sizeBox">今の大きさ<b id="size" style="font-size:1.9rem">10 cm</b><span id="like"></span></p><button type="button" id="mute"></button></div>
+<p id="msg" aria-live="polite"></p>
+<section class="card" id="title">
+  <h1>はんぶんこ</h1>
+  <p>指でなぞって、クッキーを半分に切る。<br>大きいほうは、ネズミがもらっていく。<br>残りをまた半分に。どこまで小さくできる？</p>
+  <div class="acts"><button class="go" type="button" id="play">切ってみる</button></div>
+  <div class="links"><a href="../">ほかのゲーム</a><a href="../privacy/">プライバシーポリシー</a></div>
+</section>
+<section class="card" id="over" hidden>
+  <h2 id="result"></h2><p id="detail"></p>
+  <div class="acts"><button class="go" type="button" id="again">もう一回</button><button type="button" id="share">結果をシェア</button></div>
+</section>
+<script>
+const GAME = 'hanbunko';
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = cv.getContext('2d');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd = (a, b) => a + (b - a) * Math.random(), pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => (t = clamp(t), t * t * (3 - 2 * t));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let W = 0, H = 0;
+function resize(){ const d = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener('resize', resize); resize();
+// 音
+let ac = null, muted = load(GAME + '-mute', false);
+function sound(){ if (!ac) try { ac = new AudioContext(); } catch {} if (ac?.state === 'suspended') ac.resume(); }
+function out(vol, dur, at){ const v = ac.createGain(); v.gain.setValueAtTime(vol, at); v.gain.exponentialRampToValueAtTime(.0008, at + dur); v.connect(ac.destination); return v; }
+function tone(f, dur = .15, type = 'sine', vol = .15, to = f, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); o.connect(out(vol, dur, t)); o.start(t); o.stop(t + dur); }
+function hiss(dur = .1, vol = .2, freq = 2000, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, n = Math.ceil(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; s.connect(f); f.connect(out(vol, dur, t)); s.start(t); }
+const showMute = () => { $('mute').textContent = muted ? '音 なし' : '音 あり'; };
+$('mute').onclick = () => { muted = !muted; save(GAME + '-mute', muted); showMute(); }; showMute();
+async function share(text, btn){
+  const site = location.protocol.startsWith('http') && location.hostname !== 'localhost', full = site ? text + '\n' + location.href : text;
+  if (site && navigator.share) try { return await navigator.share({text, url:location.href}); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(full); const old = btn.textContent; btn.textContent = 'コピーしたよ'; setTimeout(() => btn.textContent = old, 1600); }
+  catch { $('detail').textContent = full; }
+}
+let last = 0;
+function frame(now){ const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; tick(dt); draw(); requestAnimationFrame(frame); }
+// ---- 形の計算 ----
+const area = p => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return Math.abs(s) / 2; };
+function center(p){ let x = 0, y = 0, s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++){ const k = p[j][0] * p[i][1] - p[i][0] * p[j][1]; s += k; x += (p[j][0] + p[i][0]) * k; y += (p[j][1] + p[i][1]) * k; } return [x / 3 / s, y / 3 / s]; }
+function clip(p, n, c){ // 直線 n・p = c の片側だけ残す
+  const r = [];
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++){ const a = p[j], b = p[i], u = a[0] * n[0] + a[1] * n[1] - c, v = b[0] * n[0] + b[1] * n[1] - c; if (u < 0 !== v < 0){ const t = u / (u - v); r.push([mix(a[0], b[0], t), mix(a[1], b[1], t)]); } if (v >= 0) r.push(b); }
+  return r;
+}
+function pieces(p, n, c){ // clipと同じ側を、ちぎれた1個ずつに分ける。大きい順
+  const d = p.map(a => a[0] * n[0] + a[1] * n[1] - c), N = p.length, s0 = d.findIndex((v, i) => v >= 0 && d[(i + N - 1) % N] < 0); if (s0 < 0) return d[0] >= 0 ? [p] : [];
+  const cross = (i, j) => { const t = d[i] / (d[i] - d[j]); return [mix(p[i][0], p[j][0], t), mix(p[i][1], p[j][1], t)]; }, run = []; let now = null;
+  for (let q = 0; q < N; q++){ const i = (s0 + q) % N, j = (i + N - 1) % N; if (d[i] >= 0){ if (d[j] < 0) run.push(now = [cross(j, i)]); now.push(p[i]); } else if (d[j] >= 0) now.push(cross(j, i)); }
+  if (d[(s0 + N - 1) % N] >= 0) now.push(cross((s0 + N - 1) % N, s0));
+  const ends = run.flatMap((a, i) => [{i, at:0, u:a[0]}, {i, at:1, u:a.at(-1)}]).sort((a, b) => (a.u[1] - b.u[1]) * n[0] - (a.u[0] - b.u[0]) * n[1]), used = new Set(), out = [];
+  const mate = (i, at) => { const k = ends.findIndex(e => e.i === i && e.at === at); return ends[k ^ 1]; };
+  run.forEach((_, i) => { if (used.has(i)) return; let poly = [], k = i; while (!used.has(k)){ used.add(k); poly = poly.concat(run[k]); k = mate(k, 1).i; } if (poly.length > 2) out.push(poly); });
+  return out.sort((a, b) => area(b) - area(a));
+}
+function dense(p){ const len = p.reduce((s, a, i) => s + Math.hypot(a[0] - p[(i + 1) % p.length][0], a[1] - p[(i + 1) % p.length][1]), 0), r = []; p.forEach((a, i) => { const b = p[(i + 1) % p.length], k = Math.max(1, Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) / len * 150)); for (let q = 0; q < k; q++) r.push([mix(a[0], b[0], q / k), mix(a[1], b[1], q / k)]); }); return r; }
+function newCookie(){ const a = rnd(0, 6), b = rnd(0, 6), p = []; for (let i = 0; i < 150; i++){ const t = i / 150 * Math.PI * 2, r = 1 + .06 * Math.cos(2 * t + a) + .045 * Math.cos(3 * t + b) + .012 * Math.cos(17 * t); p.push([r * Math.cos(t), r * Math.sin(t)]); } return p; }
+const bitten = (p, b, k) => p.map(([x, y]) => { let d = Math.atan2(y, x) - b.a; d = Math.atan2(Math.sin(d), Math.cos(d)); const q = 1 - (d / b.w) ** 2; return q <= 0 ? [x, y] : [x * (1 - b.d * k * Math.sqrt(q)), y * (1 - b.d * k * Math.sqrt(q))]; });
+const inside = (p, x, y) => { let r = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) r = !r; return r; };
+// ---- 大きさの目安（直径、メートル） ----
+const LIKE = [[.06,'クッキー'],[.035,'ピンポン玉'],[.017,'1円玉'],[.0085,'小指のつめ'],[.004,'米粒'],[.0015,'ごま粒'],[.0004,'シャー芯の太さ'],[.00016,'塩の粒'],[.00006,'髪の毛の太さ'],[.000018,'スギ花粉'],[.000005,'赤血球'],[.0000009,'細菌'],[5e-8,'ウイルス'],[5e-9,'細胞の膜の厚さ'],[1.2e-9,'DNAの太さ'],[2e-10,'水の分子'],[0,'原子']];
+const like = m => LIKE.find(l => m >= l[0])[1];
+const sizeText = m => { for (let [u, k] of [['cm',.01],['mm',.0001],['µm',1e-6],['nm',1e-9]]) if (m >= k * .995) { if (u === 'mm') k = .001; return (m / k >= 9.95 ? (m / k).toFixed(0) : (m / k).toFixed(1)) + ' ' + u; } return (m / 1e-9).toFixed(2) + ' nm'; };
+const START = .1, GOAL = 1e-10, LIFE = 15, FREE = 1;
+const TINT = [['#ffc9c2','#d99a56','#b87436'],['#ffdf9e','#e0a45c','#b87436'],['#c9ecd2','#e3b173','#b98145'],['#bfe3f7','#ead0a4','#b99767'],['#d9ccf5','#f0e2d0','#b7a48f'],['#2b2350','#9fd8ff','#5b8fd0']]; // 縮むほど背景と生地の色が変わる
+const S = {n:0, frac:1, life:LIFE, errs:[]};
+const meters = () => START * Math.sqrt(S.frac);
+let state = 'title', pts = newCookie(), chips = [], rot = 0, spin = 0, vs = 1, vo = [0, 0], halves = null, bite = null, drag = null, bits = [], pop = null, shown = START, tint = 0, best = load('hanbunko-best', null), endAt = 0;
+function normalize(){ // 面積1・重心を原点に。見た目は飛ばさず、あとからなめらかに拡大する
+  const c = center(pts), k = 1 / Math.sqrt(area(pts)), m = ([x, y]) => [(x - c[0]) * k, (y - c[1]) * k];
+  vo = [vo[0] + c[0] * vs, vo[1] + c[1] * vs]; vs /= k; pts = pts.map(m);
+  chips = chips.map(q => { const [x, y] = m([q.x, q.y]); return {...q, x, y, r:q.r * k}; }).filter(q => q.r < .3 && Math.hypot(q.x, q.y) < 2.2);
+}
+function addChips(n){ for (let i = 0; i < n * 6 && n > 0; i++){ const x = rnd(-1, 1), y = rnd(-1, 1), r = rnd(.035, .06); if (inside(pts, x, y) && chips.every(q => Math.hypot(q.x - x, q.y - y) > q.r + r + .06)){ chips.push({x, y, r, a:rnd(0, 6), new:0}); n--; } } }
+const reach = () => Math.max(...pts.map(p => Math.hypot(...p)));
+const fit = () => Math.min(W * .43, H * .27, 260) / reach();
+const mid = () => [W / 2, H * (state === 'title' || state === 'over' ? .36 : .49)];
+function start(){ Object.assign(S, {n:0, frac:1, life:LIFE, errs:[]}); pts = newCookie(); chips = []; rot = 0; spin = 0; vo = [0, 0]; halves = bite = drag = pop = null; bits = []; shown = START; normalize(); vo = [0, 0]; vs = .01; addChips(13); state = 'aim'; $('title').hidden = $('over').hidden = true; $('msg').textContent = 'まんなかだと思うところを、なぞって切る'; }
+const toWorld = (x, y) => { const m = mid(), a = x - m[0] - vo[0] * Math.cos(rot) + vo[1] * Math.sin(rot), b = y - m[1] - vo[0] * Math.sin(rot) - vo[1] * Math.cos(rot), c = Math.cos(-rot), s = Math.sin(-rot); return [(a * c - b * s) / vs, (a * s + b * c) / vs]; };
+function cutLine(a, b){ // 画面の2点 → 切り口。空振りならnull
+  const p = toWorld(...a), q = toWorld(...b), l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l * vs < 30) return null;
+  const n = [-(q[1] - p[1]) / l, (q[0] - p[0]) / l], c = n[0] * p[0] + n[1] * p[1], A = clip(pts, n, c), B = clip(pts, [-n[0], -n[1]], -c), sa = A.length > 2 ? area(A) : 0, sb = B.length > 2 ? area(B) : 0;
+  return Math.min(sa, sb) / (sa + sb) < .03 ? null : {n, c, A, B, sa:sa / (sa + sb), sb:sb / (sa + sb)};
+}
+const lossOf = err => err < .5 ? -1.5 : Math.max(0, err - Math.max(0, FREE - S.n * .04)); // ぴったりなら少し回復。大目に見る幅は、だんだんせまくなる
+function cut(k){
+  const small = Math.min(k.sa, k.sb), err = 50 - small * 100, loss = lossOf(err), keepA = k.sa <= k.sb;
+  S.n++; S.errs.push(err); S.life = Math.min(LIFE, S.life - loss); S.frac *= small;
+  const pa = pieces(pts, k.n, k.c), pb = pieces(pts, [-k.n[0], -k.n[1]], -k.c); halves = {t:0, keep:keepA ? pa : pb, lost:keepA ? pb : pa, n:keepA ? k.n : [-k.n[0], -k.n[1]], small, err};
+  const word = err < .1 ? 'ぴったり50%！' : err < .5 ? 'ほぼ半分！' : err < 1.5 ? 'うまい' : err < 3 ? 'おしい' : err < 6 ? 'ちょっとズレた' : 'それは半分じゃない';
+  pop = {word, sub:loss < 0 ? '回復 +1.5' : loss ? 'ライフ −' + loss.toFixed(1) : 'セーフ', good:err < 1.5, t:0}; $('msg').textContent = '';
+  hiss(.09, .5, 3200); tone(190, .09, 'square', .06, 90); if (err < .5) [0, 4, 7, 12].forEach((s, i) => tone(660 * 2 ** (s / 12), .3, 'triangle', .12, undefined, .12 + i * .06)); else if (loss > 2) tone(220, .35, 'triangle', .16, 110, .12); else tone(520, .15, 'triangle', .12, undefined, .12);
+  if (navigator.vibrate) navigator.vibrate(err < .5 ? [15, 40, 15] : 15);
+  for (let i = 0; i < (calm ? 6 : 34); i++){ const t = rnd(-1, 1), c = k.n[0] * k.A[0][0]; bits.push({p:t, vx:rnd(-160, 160), vy:rnd(-240, 40), x:0, y:0, r:rnd(1.5, 4.5), t:0, n:halves.n, c}); }
+  const line = [k.n[1], -k.n[0]], cc = Math.abs(k.n[0]) > -1 ? cutC(k) : 0; const m = mid(); bits.filter(b => !b.set).forEach(b => { const w = [k.n[0] * cc + line[0] * b.p * .55, k.n[1] * cc + line[1] * b.p * .55], q = toScreen(w); b.x = q[0]; b.y = q[1]; b.set = 1; });
+  state = 'split';
+}
+const cutC = k => { const e = k.A.map(p => p[0] * k.n[0] + p[1] * k.n[1]); return Math.min(...e); };
+const toScreen = ([x, y]) => { const m = mid(), a = x * vs + vo[0], b = y * vs + vo[1]; return [m[0] + a * Math.cos(rot) - b * Math.sin(rot), m[1] + a * Math.sin(rot) + b * Math.cos(rot)]; };
+function nextPiece(){
+  const whole = halves.keep.reduce((a, p) => a + area(p), 0), torn = halves.keep.length > 1; S.frac *= area(halves.keep[0]) / whole; pts = dense(halves.keep[0]); halves = null; // ちぎれたら、いちばん大きいかけらだけ残る
+  normalize(); if (S.life <= 0 || meters() <= GOAL * 1.05) return finish();
+  addChips(5); state = 'aim'; spin = S.n >= 6 ? (S.n % 2 ? 1 : -1) * Math.min(.8, (S.n - 5) * .05) : 0;
+  if (S.n >= 2) bite = {t:-.25, a:rnd(-Math.PI, Math.PI), w:rnd(.32, .6), d:rnd(.25, .5), base:pts};
+  $('msg').textContent = torn ? 'はなれたかけらも、ネズミがもらった' : S.n === 2 ? 'ネズミが、ひとくちかじった' : S.n === 6 ? '回りだした' : '';
+}
+function finish(){
+  state = 'over'; endAt = 0; spin = .15; const m = meters(), avg = S.errs.reduce((a, b) => a + b, 0) / S.n, done = m <= GOAL * 1.05, top = !best || S.n > best.n;
+  if (top){ best = {n:S.n, m}; save('hanbunko-best', best); }
+  $('result').textContent = done ? '原子になった！ もう切れない' : `${S.n}回で、${sizeText(m)}`;
+  $('detail').textContent = `${like(m)}くらいの大きさ。平均のズレは${avg.toFixed(1)}%、いちばんうまい1回は${Math.min(...S.errs).toFixed(2)}%。` + (top ? '自己ベスト更新！' : `自己ベストは${best.n}回。`);
+  $('share').dataset.text = `はんぶんこ：クッキーを${S.n}回切って、${sizeText(m)}（${like(m)}くらい）にした。平均のズレは${avg.toFixed(1)}%`;
+  $('msg').textContent = ''; $('over').hidden = false; tone(done ? 880 : 330, .5, 'triangle', .15, done ? 1760 : 165);
+}
+function tick(dt){
+  const k = 1 - Math.exp(-dt * 7); vs = mix(vs, fit(), halves ? 0 : k); if (!halves){ vo[0] = mix(vo[0], 0, k); vo[1] = mix(vo[1], 0, k); }
+  if (state === 'aim' || state === 'over') rot += spin * dt * (calm ? .4 : 1); if (state === 'title') rot += dt * .1;
+  chips.forEach(c => c.new = Math.min(1, c.new + dt * 3));
+  if (pop && (pop.t += dt) > 1.5) pop = null;
+  if (halves && (halves.t += dt) > 1.15) nextPiece();
+  if (bite && (bite.t += dt) > 0){ const q = clamp(bite.t / .18), before = area(bite.base); if (!bite.rang){ bite.rang = 1; hiss(.07, .4, 1500); hiss(.07, .35, 1200, .08); } pts = bitten(bite.base, bite, ease(q)); if (q >= 1){ S.frac *= area(pts) / before; bite = null; normalize(); } }
+  bits.forEach(b => { b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 900 * dt; }); bits = bits.filter(b => b.t < 1);
+  const m = meters(); shown = Math.exp(mix(Math.log(shown), Math.log(m), 1 - Math.exp(-dt * 6)));
+  $('count').textContent = S.n; $('size').textContent = sizeText(shown); $('like').textContent = like(shown) + 'くらい';
+  tint = mix(tint, clamp(Math.log10(START / shown) / 1.7, 0, TINT.length - 1), 1 - Math.exp(-dt * 3));
+}
+const hex = (a, b, t) => 'rgb(' + [1, 3, 5].map(i => Math.round(mix(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t))) + ')';
+const color = i => { const a = Math.floor(tint), b = Math.min(TINT.length - 1, a + 1); return hex(TINT[a][i], TINT[b][i], tint - a); };
+function cookie(list, dx = 0, dy = 0, alpha = 1){
+  const trace = () => { g.beginPath(); list.forEach(p => { p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); }); };
+  g.save(); g.globalAlpha = alpha; const m = mid();
+  g.translate(m[0] + dx, m[1] + dy); g.rotate(rot); g.translate(...vo); g.scale(vs, vs);
+  const px = 1 / vs, c = Math.cos(-rot), s = Math.sin(-rot), d = 9 * px;
+  g.save(); g.translate(-s * d, c * d); trace(); g.fillStyle = color(2); g.fill(); g.lineJoin = 'round'; g.lineWidth = 3 * px; g.strokeStyle = color(2); g.stroke(); g.restore();
+  trace(); g.fillStyle = color(1); g.fill(); g.save(); g.clip(); g.lineWidth = 16 * px; g.strokeStyle = '#ffffff30'; g.stroke();
+  for (const q of chips){ g.fillStyle = '#5b2c17'; g.beginPath(); g.ellipse(q.x, q.y, q.r * q.new, q.r * .8 * q.new, q.a, 0, 7); g.fill(); g.fillStyle = '#ffffff38'; g.beginPath(); g.arc(q.x - q.r * .25, q.y - q.r * .3, q.r * .25 * q.new, 0, 7); g.fill(); }
+  g.restore(); g.restore();
+}
+function mouse(x, y, s, chew){
+  g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = '#8d8ba0'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * 25, -26, 17, 0, 7); g.fill(); } g.fillStyle = '#ffb3bd'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * 25, -26, 10, 0, 7); g.fill(); }
+  g.fillStyle = '#a4a2b6'; g.beginPath(); g.ellipse(0, 0, 34, 30, 0, 0, 7); g.fill(); g.fillStyle = '#2a2233'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * 12, -5, 4, 0, 7); g.fill(); }
+  g.fillStyle = '#ff7f92'; g.beginPath(); g.ellipse(0, 6, 5, 4, 0, 0, 7); g.fill(); g.fillStyle = '#5b2c38'; g.beginPath(); g.ellipse(0, 17, 7, 2 + chew * 6, 0, 0, 7); g.fill(); g.restore();
+}
+function label(t, x, y, size, col = '#4a2413', line = '#fffaf0'){ g.font = `800 ${size}px "Hiragino Maru Gothic ProN","Yu Gothic UI",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = size * .28; g.strokeStyle = line; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); }
+function draw(){
+  g.fillStyle = color(0); g.fillRect(0, 0, W, H); g.strokeStyle = '#ffffff2b'; const m = mid();
+  for (let i = 0; i < 5; i++){ const z = ((Math.log2(START / shown) * .25 + i) % 5) / 5; g.globalAlpha = Math.sin(z * Math.PI); const q = Math.max(W, H) * .75 * z ** 1.6; g.lineWidth = q * .18 + 2; g.beginPath(); g.arc(m[0], m[1], q * .91 + 9, 0, 7); g.stroke(); } g.globalAlpha = 1;
+  document.body.style.color = $('hud').style.color = tint > 4.4 ? '#fff' : ''; 
+  const mx = Math.min(W - 46, W / 2 + 230), my = H * .17 + 34, playing = state !== 'title' && state !== 'over';
+  if (halves){
+    const t = halves.t, a = ease(t / .22), go = ease((t - .6) / .45), n = halves.n, sx = n[0] * Math.cos(rot) - n[1] * Math.sin(rot), sy = n[0] * Math.sin(rot) + n[1] * Math.cos(rot), d = 22 * a;
+    const cl = toScreen(center(halves.lost[0])), ck = toScreen(center(halves.keep[0]));
+    cookie(halves.keep, sx * d, sy * d);
+    if (go < 1){ g.save(); const px = mix(cl[0] - sx * d, mx, go), py = mix(cl[1] - sy * d, my + 10, go); g.translate(px, py); g.scale(1 - go * .9, 1 - go * .9); g.translate(-cl[0], -cl[1]); cookie(halves.lost); g.restore(); }
+    if (a > .5){ label((halves.small * 100).toFixed(1) + '%', ck[0] + sx * d, ck[1] + sy * d, 25); if (go < .3) label((100 - halves.small * 100).toFixed(1) + '%', cl[0] - sx * d, cl[1] - sy * d, 25); }
+  } else cookie([pts]);
+  if (playing){ mouse(mx, my, .72, halves && halves.t > .85 ? Math.abs(Math.sin(halves.t * 22)) : bite && bite.t > 0 ? 1 : 0);
+    const bw = Math.min(W - 40, 340), x = (W - bw) / 2, y = H * .83, q = clamp(S.life / LIFE); g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(x - 4, y - 4, bw + 8, 24, 12); g.fill(); if (q > 0){ g.fillStyle = q > .5 ? '#3fae6a' : q > .25 ? '#f0a020' : '#e5484d'; g.beginPath(); g.roundRect(x, y, Math.max(16, bw * q), 16, 8); g.fill(); }
+    label('ライフ（ズレたぶん減る）あと ' + Math.max(0, S.life).toFixed(1), W / 2, y - 20, 14); }
+  if (drag){ const [a, b] = drag, l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 8){ const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], L = W + H; g.lineCap = 'round'; g.setLineDash([3, 9]); g.lineWidth = 3; g.strokeStyle = '#d6336c'; g.beginPath(); g.moveTo(a[0] - u[0] * L, a[1] - u[1] * L); g.lineTo(a[0] + u[0] * L, a[1] + u[1] * L); g.stroke(); g.setLineDash([]); g.lineWidth = 5; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); } }
+  g.fillStyle = color(2); for (const b of bits){ g.globalAlpha = 1 - b.t; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.fill(); } g.globalAlpha = 1;
+  if (pop){ const k = calm ? 1 : 1 + .35 * Math.max(0, 1 - pop.t * 7); g.globalAlpha = clamp((1.5 - pop.t) * 4); label(pop.word, W / 2, H * .235, Math.min(34, W * .085) * k, pop.good ? '#c2255c' : '#4a2413'); label(pop.sub, W / 2, H * .235 + 32, 17); g.globalAlpha = 1; }
+}
+cv.addEventListener('pointerdown', e => { sound(); if (state !== 'aim') return; try { cv.setPointerCapture(e.pointerId); } catch {} drag = [[e.clientX, e.clientY], [e.clientX, e.clientY]]; });
+cv.addEventListener('pointermove', e => { if (drag) drag[1] = [e.clientX, e.clientY]; });
+cv.addEventListener('pointerup', e => { if (!drag) return; const d = drag; drag = null; if (state !== 'aim' || bite) return; const k = cutLine(d[0], [e.clientX, e.clientY]); if (k) cut(k); else $('msg').textContent = 'クッキーをまたぐように、長めになぞって'; });
+cv.addEventListener('pointercancel', () => drag = null);
+$('play').onclick = $('again').onclick = () => { sound(); start(); };
+$('share').onclick = e => share(e.target.dataset.text, e.target);
+normalize(); vo = [0, 0]; vs = fit(); addChips(13); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<!-- Google tag -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PLZDZ4T7"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>おしくらペンギン｜みんな同時にすべる氷のパズル</title>
+<meta name="description" content="スワイプすると、氷の上のペンギンが全員いっしょにすべる。同じ色をくっつけて、ひとかたまりにしよう。全50問のパズルゲーム。">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://raull-6.github.io/games/oshikura-penguin/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="おしくらペンギン">
+<meta property="og:description" content="スワイプで、全員が同時にすべる。同じ色を、ひとかたまりにしよう。">
+<meta property="og:url" content="https://raull-6.github.io/games/oshikura-penguin/">
+<meta property="og:image" content="https://raull-6.github.io/games/assets/oshikura-penguin.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--ink:#17324d; --bg:#8fd0ea; --paper:#f7fdff; --btn:#ffcf4d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0; overflow:hidden; background:var(--bg); color:var(--ink); font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+canvas{position:fixed; inset:0; width:100%; height:100%; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+.hud{position:fixed; inset:0 0 auto; padding:12px 16px; display:grid; grid-template-columns:1fr auto 1fr; align-items:start; pointer-events:none; font-variant-numeric:tabular-nums; max-width:620px; margin:auto}
+.hud p{margin:0; font-size:.85rem; font-weight:700}
+.hud b{display:block; font-size:1.35rem; line-height:1.3}
+.hud .mid{text-align:center}
+.hud .mid b{font-size:2.7rem; line-height:1.05}
+#mute{justify-self:end; flex:none; pointer-events:auto; min-height:40px; padding:0 12px; font-size:.85rem; border-width:2px}
+#msg{position:fixed; left:0; right:0; bottom:max(14px,4dvh); margin:0; padding:0 18px; text-align:center; pointer-events:none; font-weight:800; font-size:1.2rem; line-height:1.5; word-break:auto-phrase; text-wrap:balance}
+.card{position:fixed; left:50%; bottom:max(18px,5dvh); transform:translateX(-50%); width:min(92vw,400px); background:var(--paper); border-radius:20px; padding:18px; text-align:center}
+.card h1,.card h2{margin:0; font-size:1.5rem; line-height:1.35}
+.card p{margin:8px 0 14px; line-height:1.7; font-size:.97rem; word-break:auto-phrase; text-wrap:balance}
+.acts{display:flex; gap:10px}
+button{flex:1; font:inherit; font-weight:800; min-height:54px; border-radius:14px; border:2.5px solid var(--ink); background:var(--paper); color:var(--ink); cursor:pointer; touch-action:manipulation}
+button.go{background:var(--btn)}
+button:active{transform:translateY(2px)}
+button:disabled{opacity:.4; cursor:default}
+button:focus-visible{outline:3px solid var(--ink); outline-offset:3px}
+.tools{position:fixed; left:50%; transform:translateX(-50%); bottom:max(16px,3.5dvh); width:min(92vw,400px); display:flex; gap:10px}
+.tools button{min-height:50px}
+#msg{bottom:calc(max(16px,3.5dvh) + 62px)}
+.links{margin:12px 0 0; font-size:.85rem}
+.links a{color:inherit; display:inline-block; padding:8px}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="氷の盤面。上下左右にスワイプ、または矢印キーで、全員を同時にすべらせる"></canvas>
+<div class="hud"><p>クリア<b id="done"></b></p><p class="mid">問題<b id="no"></b></p><button type="button" id="mute"></button></div>
+<p id="msg" aria-live="polite"></p>
+<div class="tools" id="tools" hidden><button type="button" id="prev" aria-label="前の問題">‹</button><button type="button" id="undo" style="flex:2.4">1手もどす</button><button type="button" id="reset" style="flex:2.4">最初から</button><button type="button" id="next" aria-label="次の問題">›</button></div>
+<section class="card" id="title">
+  <h1>おしくらペンギン</h1>
+  <p>スワイプすると、全員が同じほうへすべる。<br>同じ色は、くっつくとはなれない。<br>色ごとに、ひとかたまりにしよう。</p>
+  <div class="acts"><button class="go" type="button" id="play">すべらせる</button></div>
+  <div class="links"><a href="../">ほかのゲーム</a><a href="../privacy/">プライバシーポリシー</a></div>
+</section>
+<section class="card" id="over" hidden>
+  <h2 id="result"></h2><p id="detail"></p>
+  <div class="acts"><button class="go" type="button" id="again">次の問題</button><button type="button" id="share">結果をシェア</button></div>
+</section>
+<script>
+const GAME = 'penguin';
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = cv.getContext('2d');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd = (a, b) => a + (b - a) * Math.random(), pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => (t = clamp(t), t * t * (3 - 2 * t));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let W = 0, H = 0;
+function resize(){ const d = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener('resize', resize); resize();
+// 音
+let ac = null, muted = load(GAME + '-mute', false);
+function sound(){ if (!ac) try { ac = new AudioContext(); } catch {} if (ac?.state === 'suspended') ac.resume(); }
+function out(vol, dur, at){ const v = ac.createGain(); v.gain.setValueAtTime(vol, at); v.gain.exponentialRampToValueAtTime(.0008, at + dur); v.connect(ac.destination); return v; }
+function tone(f, dur = .15, type = 'sine', vol = .15, to = f, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); o.connect(out(vol, dur, t)); o.start(t); o.stop(t + dur); }
+function hiss(dur = .1, vol = .2, freq = 2000, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, n = Math.ceil(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; s.connect(f); f.connect(out(vol, dur, t)); s.start(t); }
+const showMute = () => { $('mute').textContent = muted ? '音 なし' : '音 あり'; };
+$('mute').onclick = () => { muted = !muted; save(GAME + '-mute', muted); showMute(); }; showMute();
+async function share(text, btn){
+  const site = location.protocol.startsWith('http') && location.hostname !== 'localhost', full = site ? text + '\n' + location.href : text;
+  if (site && navigator.share) try { return await navigator.share({text, url:location.href}); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(full); const old = btn.textContent; btn.textContent = 'コピーしたよ'; setTimeout(() => btn.textContent = old, 1600); }
+  catch { $('detail').textContent = full; }
+}
+let last = 0;
+function frame(now){ const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; tick(dt); draw(); requestAnimationFrame(frame); }
+// ---- ルール（画面と切り離してある） ----
+// 盤面: '.'=氷 '#'=岩 'A'〜'D'=ペンギン。塊(blob)は {c, cells:[マス番号]}
+const DIRS = {up:[0, -1], down:[0, 1], left:[-1, 0], right:[1, 0]};
+function parse(rows){ const h = rows.length, w = rows[0].length, wall = [], blobs = []; rows.forEach((r, y) => [...r].forEach((c, x) => { wall.push(c === '#'); if (c >= 'A') blobs.push({c, cells:[y * w + x]}); })); return {w, h, wall, blobs:join({w}, blobs)}; }
+const touch = (w, a, b) => a.cells.some(p => b.cells.some(q => p === q + w || p === q - w || (p === q + 1 || p === q - 1) && Math.floor(p / w) === Math.floor(q / w)));
+function join(b, blobs){ const r = []; for (const o of blobs){ let me = {c:o.c, cells:[...o.cells]}; for (let i = r.length - 1; i >= 0; i--) if (r[i].c === me.c && touch(b.w, r[i], me)){ me.cells.push(...r[i].cells); r.splice(i, 1); } r.push(me); } return r; }
+function slide(b, blobs, dir){ // それぞれの塊が何マスすべるか
+  const [dx, dy] = DIRS[dir], pos = blobs.map(o => [...o.cells]), dist = blobs.map(() => 0); let go = blobs.map((_, i) => i);
+  while (go.length){
+    for (let again = true; again;){ again = false; const stay = new Set(); pos.forEach((c, i) => { if (!go.includes(i)) c.forEach(p => stay.add(p)); });
+      const ok = go.filter(i => pos[i].every(p => { const x = p % b.w + dx, y = Math.floor(p / b.w) + dy, q = y * b.w + x; return x >= 0 && y >= 0 && x < b.w && y < b.h && !b.wall[q] && !stay.has(q); })); if (ok.length < go.length){ go = ok; again = true; } }
+    go.forEach(i => { pos[i] = pos[i].map(p => p + dx + dy * b.w); dist[i]++; });
+  }
+  return {dist, next:join(b, blobs.map((o, i) => ({c:o.c, cells:pos[i]})))};
+}
+const solved = blobs => new Set(blobs.map(o => o.c)).size === blobs.length;
+// [最短手数, 盤面]。全部、解けることと最短手数を確かめてある
+const LEVELS = [
+  [1, "..../..A./..../...A"],
+  [2, "A.../..../..A./...."],
+  [2, "...A/..../...#/...A/A..."],
+  [2, "A.../#.../..../..../A..."],
+  [2, "...A/B.B./AB../...#/A..."],
+  [2, "..../A.../..../A.#A"],
+  [3, "..#./B.../...A/...B/...A"],
+  [3, "..A./B.../.B.A/A.../.#B."],
+  [3, "AB.../B..A./...../..#.#/....."],
+  [3, ".BA.#/...../A#A../...../B..B."],
+  [3, "...#A/...B./...../.A..B/....#"],
+  [3, "...../..A../...B#/..B.A/A..B#"],
+  [4, ".#.../..A../...../..B.#/B...A"],
+  [4, "..B.A/....B/#A#../.B.../....A"],
+  [4, "...../##.../B...A/...../..AB."],
+  [4, "...../A..A#/....B/#B.B./....A"],
+  [4, "...#A/..#B./...../.B.../..A../....#"],
+  [4, "C#C#./A..../...B./B.A.A/C#B../....."],
+  [4, "..#../...../..BA./...../.#.A./...#B"],
+  [4, ".A.../..#../....#/..BAB/.#.B./...A."],
+  [4, ".B.##/....C/B..A./...../....A/..#C."],
+  [5, ".#B../...../..A../B..../AB.#A/....#"],
+  [5, ".#A../...../...../BA.B./....#/.#..."],
+  [5, "...C#/..B#./B...C/..A.A/CA.../..B.#"],
+  [5, ".BA.#/...../.A.../.#.../.#.../...B."],
+  [5, "...../..A#B/.A.../....#/#BA../...B."],
+  [5, "....../..#.../.#.AB./..A.../##..../..B..."],
+  [5, "..C.B./..A..C/B#..#A/....../.C#A#./....B."],
+  [5, "...B../#...../#A..../B...../....A./#....#"],
+  [5, "...#.#/....../..AB#./..B.C./....../...CA#"],
+  [5, "...BA./...#../B...B./...#../.A.#../..A..#"],
+  [5, "A...../.#.B../C.#.../.....C/.##..A/B....."],
+  [6, ".....A/.B..../#...../B#...#/....../.#..A."],
+  [6, ".C..A./..B#../B.#.../C...C./AB..../.#..#A"],
+  [6, ".#.BA./B...../..A..#/....#./....../.#...."],
+  [6, "....../..A#CA/....../....../.#B.#./..#C.B"],
+  [6, "..A.BA/....../#.#B../...#B./....../..A.#."],
+  [6, ".....B/C..#../B...#./..C..#/....../.A#A.."],
+  [6, ".....#/.##..#/....../....../...BC./.#..A./A.C..B"],
+  [6, "..#.C./.B#.#./.A##../....../.A..../.B..../.C...."],
+  [6, "A.B.#./#.C..B/.....#/..B#../...A.A/.#.C../.C...."],
+  [6, "#...#A/...C../.....#/#..#../.B.B../....../C..A.."],
+  [6, "....#./BA..#C/.#..../..A.../.....#/.....#/C....B"],
+  [7, "C...../#.A.#B/...A.#/....C./.....B/.#..../...#.."],
+  [7, "B#A#../....../....C./.#.B../...#CA/...B#./...A.C"],
+  [7, "AB..../...C.A/.B.#../....#C/.#...#/....../.....#"],
+  [7, "##...C/...BC./.B#.../#.A..B/....A./.C..../A....#"],
+  [7, "..#.../...BA./.#..#./..C.../....../.#...C/B#.A.."],
+  [8, "...B#./.#..../...A../.#.CB./#.#..C/....../.....A"],
+  [8, "....../.B#.B./....AC/..C..#/.#.AC./.#..../...B#A"]
+];
+const COL = {A:['#f0525f','#b92f3e'], B:['#2f74d0','#1c4e97'], C:['#f2a516','#b87503'], D:['#7a55c7','#523290']};
+let lv = 0, B, moves = 0, past = [], anim = null, state = 'title', time = 0, happy = 0, flakes = [], drag = null, queue = null;
+let rec = load('penguin-rec', {}); // {問題番号: 手数}
+const cleared = () => Object.keys(rec).length, perfect = () => Object.keys(rec).filter(i => rec[i] <= LEVELS[i][0]).length, unlocked = i => i === 0 || rec[i - 1] != null;
+function open(i){ lv = clamp(i, 0, LEVELS.length - 1); B = parse(LEVELS[lv][1].split('/')); moves = 0; past = []; anim = null; queue = null; happy = 0; flakes = []; state = 'play'; $('title').hidden = $('over').hidden = true; $('tools').hidden = false; info(); }
+function info(){
+  const p = LEVELS[lv][0]; $('no').textContent = lv + 1; $('done').textContent = `${cleared()} / ${LEVELS.length}`; $('undo').disabled = $('reset').disabled = !past.length; $('prev').disabled = lv === 0; $('next').disabled = lv + 1 >= LEVELS.length || !unlocked(lv + 1);
+  $('msg').textContent = !moves && lv < 2 ? ['上下左右にスワイプしてみて', '同じ色を、となり同士にする'][lv] : `${moves}手（最短 ${p}手）`;
+}
+function go(dir){
+  if (state !== 'play') return; if (anim){ queue = dir; return; }
+  const r = slide(B, B.blobs, dir), far = Math.max(...r.dist); if (!far){ tone(130, .08, 'triangle', .12); anim = {dir, r:null, t:0, len:.12}; return; }
+  past.push(B.blobs); moves++; anim = {dir, r, t:0, len:.07 + far * .055}; hiss(.12 + far * .05, .16, 5200); info();
+}
+function land(){
+  const {r} = anim, before = B.blobs.length; anim = null; if (!r) return; B.blobs = r.next; tone(150, .07, 'triangle', .16, 90);
+  if (r.next.length < before){ const k = before - r.next.length; for (let i = 0; i <= k; i++) tone(520 * 1.26 ** i, .14, 'triangle', .13, undefined, .05 + i * .07); if (navigator.vibrate) navigator.vibrate(12); r.next.filter(o => o.cells.length > 1).forEach(o => o.pop = 1); }
+  if (solved(B.blobs)) win(); else if (queue){ const q = queue; queue = null; go(q); }
+}
+function win(){
+  state = 'win'; queue = null; const p = LEVELS[lv][0], old = rec[lv]; if (old == null || moves < old){ rec[lv] = moves; save('penguin-rec', rec); }
+  [0, 4, 7, 12].forEach((s, i) => tone(523 * 2 ** (s / 12), .25, 'triangle', .14, undefined, .15 + i * .09)); info(); $('msg').textContent = '';
+  if (!calm) for (let i = 0; i < 40; i++) flakes.push({x:W / 2 + rnd(-90, 90), y:H * .42, vx:rnd(-190, 190), vy:rnd(-420, -120), t:0, c:pick(Object.values(COL))[0]});
+  setTimeout(() => { if (state !== 'win') return; const end = lv === LEVELS.length - 1; $('tools').hidden = true; $('over').hidden = false;
+    $('result').textContent = moves <= p ? '最短でクリア！' : 'クリア！'; $('detail').textContent = moves <= p ? `${moves}手。これより短くはできない。` : `${moves}手。最短は${p}手。`; if (end) $('detail').textContent += '全部の問題をクリアした！';
+    $('again').textContent = end ? '最初の問題へ' : '次の問題'; $('share').dataset.text = `おしくらペンギン：第${lv + 1}問を${moves}手でクリア${moves <= p ? '（最短）' : ''}。${LEVELS.length}問中${cleared()}問クリア、最短は${perfect()}問`; }, 850);
+}
+function tick(dt){
+  time += dt; if (anim && (anim.t += dt) >= anim.len) land(); if (state === 'win') happy = Math.min(1, happy + dt * 4);
+  B.blobs.forEach(o => { if (o.pop) o.pop = Math.max(0, o.pop - dt * 4); });
+  flakes.forEach(f => { f.t += dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 700 * dt; }); flakes = flakes.filter(f => f.t < 1.6);
+}
+function penguin(x, y, s, c, lean, hop, blink, look){
+  const [a, b] = COL[c]; g.save(); g.translate(x, y + s * .33); g.fillStyle = '#17324d22'; g.beginPath(); g.ellipse(0, 0, s * .3, s * .08, 0, 0, 7); g.fill();
+  g.translate(0, -hop * s * .16); g.rotate(lean); g.scale(s, s); const e = (X, Y, rx, ry, r = 0) => { g.beginPath(); g.ellipse(X, Y, rx, ry, r, 0, 7); g.fill(); };
+  g.fillStyle = '#ff9f2e'; e(-.12, -.01, .1, .05); e(.12, -.01, .1, .05);
+  g.fillStyle = b; e(-.27, -.28, .07, .17, .35 + hop * .9); e(.27, -.28, .07, .17, -.35 - hop * .9);
+  g.fillStyle = a; g.beginPath(); g.moveTo(-.28, -.2); g.bezierCurveTo(-.3, -.86, .3, -.86, .28, -.2); g.bezierCurveTo(.27, .05, -.27, .05, -.28, -.2); g.fill();
+  g.fillStyle = '#fff'; e(0, -.2, .19, .19); e(-.085, -.45, .11, .115); e(.085, -.45, .11, .115);
+  g.fillStyle = g.strokeStyle = '#17324d'; g.lineWidth = .03; g.lineCap = 'round';
+  for (const k of [-.09, .09]){ g.beginPath(); if (blink){ g.arc(k, -.44, .04, Math.PI, 0); g.stroke(); } else { g.arc(k + look[0] * .025, -.46 + look[1] * .025, .035, 0, 7); g.fill(); } }
+  g.fillStyle = '#ff9f2e'; g.beginPath(); g.moveTo(-.055, -.385); g.lineTo(.055, -.385); g.lineTo(0, -.31); g.fill();
+  if (c === 'A'){ g.fillStyle = '#fff'; e(0, -.79, .06, .06); g.fillStyle = b; g.beginPath(); g.arc(0, -.62, .17, Math.PI, 0); g.fill(); } // 色が見分けにくくても帽子でわかるように
+  if (c === 'B'){ g.fillStyle = '#ffd84d'; e(-.12, -.72, .12, .07, .5); e(.12, -.72, .12, .07, -.5); g.fillStyle = '#e8a900'; e(0, -.7, .05, .05); }
+  if (c === 'C'){ g.fillStyle = b; g.beginPath(); g.moveTo(-.15, -.64); g.lineTo(-.17, -.82); g.lineTo(-.07, -.73); g.lineTo(0, -.86); g.lineTo(.07, -.73); g.lineTo(.17, -.82); g.lineTo(.15, -.64); g.fill(); }
+  if (c === 'D'){ g.strokeStyle = b; g.lineWidth = .05; g.beginPath(); g.arc(0, -.5, .25, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); g.fillStyle = '#fff'; e(-.25, -.5, .06, .08); e(.25, -.5, .06, .08); }
+  g.restore();
+}
+function draw(){
+  g.fillStyle = '#8fd0ea'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ffffff55'; g.lineWidth = 3; g.lineCap = 'round';
+  for (let i = 0; i < 26; i++){ const y = (i * 73 % 100) / 100 * H, x = (i * 37 % 100) / 100 * W + Math.sin(time * .5 + i) * 8, l = 14 + i % 4 * 8; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 6, x + l, y); g.stroke(); }
+  const card = state === 'title' || !$('over').hidden, top = 96, bottom = card ? 300 : 158, s = Math.min((Math.min(W, 620) - 44) / B.w, (H - top - bottom) / B.h, 96), X = (W - s * B.w) / 2, Y = top + (H - top - bottom - s * B.h) / 2, pad = 11;
+  g.fillStyle = '#4e9fc4'; g.beginPath(); g.roundRect(X - pad, Y - pad + 14, s * B.w + pad * 2, s * B.h + pad * 2, 24); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.roundRect(X - pad, Y - pad, s * B.w + pad * 2, s * B.h + pad * 2, 24); g.fill();
+  for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++){ g.fillStyle = (x + y) % 2 ? '#dff3fb' : '#eefaff'; g.beginPath(); g.roundRect(X + x * s + 1, Y + y * s + 1, s - 2, s - 2, 8); g.fill(); }
+  B.wall.forEach((w, i) => { if (!w) return; const x = X + i % B.w * s, y = Y + Math.floor(i / B.w) * s; g.fillStyle = '#5f93ad'; g.beginPath(); g.roundRect(x + s * .08, y + s * .14, s * .84, s * .8, s * .2); g.fill(); g.fillStyle = '#86b9d0'; g.beginPath(); g.roundRect(x + s * .08, y + s * .08, s * .84, s * .68, s * .2); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x + s * .08, y + s * .08, s * .84, s * .26, s * .13); g.fill(); });
+  const d = anim ? DIRS[anim.dir] : [0, 0], q = anim ? anim.t / anim.len : 0, max = anim?.r ? Math.max(...anim.r.dist) : 0, all = [];
+  B.blobs.forEach((o, i) => {
+    const far = anim?.r ? anim.r.dist[i] : 0, mv = anim ? (anim.r ? Math.min(far, max * q * (.6 + .4 * q)) : Math.sin(q * Math.PI) * .07) : 0, moving = far && mv < far, P = o.cells.map(p => [X + (p % B.w + .5 + d[0] * mv) * s, Y + (Math.floor(p / B.w) + .5 + d[1] * mv) * s]);
+    if (P.length > 1){ g.strokeStyle = g.fillStyle = COL[o.c][0]; g.globalAlpha = .34; g.lineCap = g.lineJoin = 'round'; g.lineWidth = s * (.8 + (o.pop || 0) * .14); g.beginPath(); P.forEach(([x, y], a) => { g.moveTo(x, y); g.lineTo(x + .01, y); P.forEach(([u, v], b) => { if (b > a && Math.abs(x - u) + Math.abs(y - v) < s * 1.1){ g.moveTo(x, y); g.lineTo(u, v); } }); }); g.stroke(); g.globalAlpha = 1; }
+    P.forEach(([x, y], k) => all.push([x, y, o.c, moving ? -d[0] * .28 : 0, happy ? Math.abs(Math.sin(time * 9 + x)) * happy * (calm ? .3 : 1) : (o.pop || 0), happy > .5 || (time * 1000 + o.cells[k] * 777) % 3400 < 130, d]));
+  });
+  all.sort((a, b) => a[1] - b[1]).forEach(a => penguin(a[0], a[1], s * 1.02, ...a.slice(2)));
+  for (const f of flakes){ g.globalAlpha = clamp(1.6 - f.t); g.fillStyle = f.c; g.fillRect(f.x, f.y, 9, 6); } g.globalAlpha = 1;
+}
+const dirOf = (x, y) => Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+cv.addEventListener('pointerdown', e => { sound(); try { cv.setPointerCapture(e.pointerId); } catch {} drag = [e.clientX, e.clientY]; });
+cv.addEventListener('pointermove', e => { if (!drag) return; const x = e.clientX - drag[0], y = e.clientY - drag[1]; if (Math.hypot(x, y) > 28){ drag = null; go(dirOf(x, y)); } });
+cv.addEventListener('pointerup', () => drag = null); cv.addEventListener('pointercancel', () => drag = null);
+addEventListener('keydown', e => { const k = {ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right'}[e.key]; if (k){ e.preventDefault(); sound(); go(k); } else if (e.key === 'z') $('undo').click(); });
+$('undo').onclick = () => { if (state !== 'play' || anim || !past.length) return; B.blobs = past.pop(); moves--; info(); };
+$('reset').onclick = () => state === 'play' && open(lv); $('prev').onclick = () => state === 'play' && open(lv - 1); $('next').onclick = () => state === 'play' && open(lv + 1);
+$('play').onclick = () => { sound(); const i = LEVELS.findIndex((_, i) => rec[i] == null); open(i < 0 ? 0 : i); };
+$('again').onclick = () => open(lv === LEVELS.length - 1 ? 0 : lv + 1);
+$('share').onclick = e => share(e.target.dataset.text, e.target);
+B = parse(['A.B.','.#..','..A.','B...']); $('no').textContent = 1; $('done').textContent = `${cleared()} / ${LEVELS.length}`; requestAnimationFrame(frame);
+</script>
+</body>
+</html>

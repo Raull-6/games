@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<!-- Google tag -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PLZDZ4T7"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ぎりぎりおむすび｜崖の手前で止めるワンタップゲーム</title>
+<meta name="description" content="崖へ転がるおむすびを、タップでぎりぎりに止める。手前すぎると次の崖へ届かず、遅いと落ちる。1回数秒のワンタップゲーム。">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://raull-6.github.io/games/girigiri-omusubi/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ぎりぎりおむすび">
+<meta property="og:description" content="崖へ転がるおむすびを、タップで止める。攻めるほど高得点、落ちたら終わり。">
+<meta property="og:url" content="https://raull-6.github.io/games/girigiri-omusubi/">
+<meta property="og:image" content="https://raull-6.github.io/games/assets/girigiri-omusubi.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--ink:#35193b; --bg:#ff7a4d; --paper:#fff4dc; --btn:#ffc83d}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0; overflow:hidden; background:var(--bg); color:var(--ink); font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+canvas{position:fixed; inset:0; width:100%; height:100%; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none}
+.hud{position:fixed; inset:0 0 auto; padding:12px 16px; display:grid; grid-template-columns:1fr auto 1fr; align-items:start; pointer-events:none; font-variant-numeric:tabular-nums; max-width:620px; margin:auto}
+.hud p{margin:0; font-size:.85rem; font-weight:700}
+.hud b{display:block; font-size:1.35rem; line-height:1.3}
+.hud .mid{text-align:center}
+.hud .mid b{font-size:2.7rem; line-height:1.05}
+#mute{justify-self:end; flex:none; pointer-events:auto; min-height:40px; padding:0 12px; font-size:.85rem; border-width:2px}
+#msg{position:fixed; left:0; right:0; bottom:max(14px,4dvh); margin:0; padding:0 18px; text-align:center; pointer-events:none; font-weight:800; font-size:1.2rem; line-height:1.5; word-break:auto-phrase; text-wrap:balance}
+.card{position:fixed; left:50%; bottom:max(18px,5dvh); transform:translateX(-50%); width:min(92vw,400px); background:var(--paper); border-radius:20px; padding:18px; text-align:center}
+.card h1,.card h2{margin:0; font-size:1.5rem; line-height:1.35}
+.card p{margin:8px 0 14px; line-height:1.7; font-size:.97rem; word-break:auto-phrase; text-wrap:balance}
+.acts{display:flex; gap:10px}
+button{flex:1; font:inherit; font-weight:800; min-height:54px; border-radius:14px; border:2.5px solid var(--ink); background:var(--paper); color:var(--ink); cursor:pointer; touch-action:manipulation}
+button.go{background:var(--btn)}
+button:active{transform:translateY(2px)}
+button:disabled{opacity:.4; cursor:default}
+button:focus-visible{outline:3px solid var(--ink); outline-offset:3px}
+.hud{color:#fff4dc}
+#mute{background:none; color:#fff4dc; border-color:#fff4dc}
+#msg{color:#fff4dc}
+.links{margin:12px 0 0; font-size:.85rem}
+.links a{color:inherit; display:inline-block; padding:8px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="崖へ転がるおむすび。画面をタップすると止まる"></canvas>
+<div class="hud"><p>こえた崖<b id="count">0</b></p><p class="mid"><b id="score">0</b>点（ベスト<span id="best">0</span>）</p><button type="button" id="mute"></button></div>
+<p id="msg" aria-live="polite"></p>
+<section class="card" id="title">
+  <h1>ぎりぎりおむすび</h1>
+  <p>転がるおむすびを、タップで止める。<br>崖に近いほど高得点。落ちたら終わり。<br>金色の地面より手前だと、次の崖に届かない。</p>
+  <div class="acts"><button class="go" type="button" id="play">転がす</button></div>
+  <div class="links"><a href="../">ほかのゲーム</a><a href="../privacy/">プライバシーポリシー</a></div>
+</section>
+<section class="card" id="over" hidden>
+  <h2 id="result"></h2><p id="detail"></p>
+  <div class="acts"><button class="go" type="button" id="again">もう一回</button><button type="button" id="share">結果をシェア</button></div>
+</section>
+<script>
+const GAME = 'omusubi';
+const $ = id => document.getElementById(id);
+const cv = $('c'), g = cv.getContext('2d');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd = (a, b) => a + (b - a) * Math.random(), pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => (t = clamp(t), t * t * (3 - 2 * t));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let W = 0, H = 0;
+function resize(){ const d = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener('resize', resize); resize();
+// 音
+let ac = null, muted = load(GAME + '-mute', false);
+function sound(){ if (!ac) try { ac = new AudioContext(); } catch {} if (ac?.state === 'suspended') ac.resume(); }
+function out(vol, dur, at){ const v = ac.createGain(); v.gain.setValueAtTime(vol, at); v.gain.exponentialRampToValueAtTime(.0008, at + dur); v.connect(ac.destination); return v; }
+function tone(f, dur = .15, type = 'sine', vol = .15, to = f, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); o.connect(out(vol, dur, t)); o.start(t); o.stop(t + dur); }
+function hiss(dur = .1, vol = .2, freq = 2000, wait = 0){ if (!ac || muted) return; const t = ac.currentTime + wait, n = Math.ceil(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; s.connect(f); f.connect(out(vol, dur, t)); s.start(t); }
+const showMute = () => { $('mute').textContent = muted ? '音 なし' : '音 あり'; };
+$('mute').onclick = () => { muted = !muted; save(GAME + '-mute', muted); showMute(); }; showMute();
+async function share(text, btn){
+  const site = location.protocol.startsWith('http') && location.hostname !== 'localhost', full = site ? text + '\n' + location.href : text;
+  if (site && navigator.share) try { return await navigator.share({text, url:location.href}); } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(full); const old = btn.textContent; btn.textContent = 'コピーしたよ'; setTimeout(() => btn.textContent = old, 1600); }
+  catch { $('detail').textContent = full; }
+}
+let last = 0;
+function frame(now){ const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; tick(dt); draw(); requestAnimationFrame(frame); }
+// ---- ルール（長さはメートル） ----
+const JUMP = 3.4, R = .42; // 止まった場所から、必ずJUMPだけ先に着地する。だから崖に近いほど、次の助走が短くなる
+const zoneAt = n => Math.max(.5, 1.9 * .945 ** n); // 金色の地面の長さ
+const runAt = n => Math.max(2.3, 3.5 - n * .07);   // ぴったり止めたときの、次の助走
+const speedAt = n => Math.min(6, 2.7 + n * .14);
+const pointOf = d => d < .06 ? 10 : d < .15 ? 5 : d < .35 ? 3 : d < .7 ? 2 : 1;
+const wordOf = d => d < .06 ? '神おむすび！！' : d < .15 ? 'ぎりぎり！' : d < .35 ? 'いいところ' : d < .7 ? 'まあまあ' : 'ビビった？';
+function makeRoll(n, run){ const v = speedAt(n) * rnd(.92, 1.1), kind = n < 4 ? 0 : pick([0, 0, 1, -1]); return {v, a:kind > 0 ? v * v * .16 : kind < 0 ? -v * v * .3 / run : 0}; } // a: だんだん速く／おそく
+const distAt = (r, t) => r.v * t + r.a * t * t / 2;
+// ---- 進行 ----
+const S = {n:0, score:0, close:9, x:0, from:0, cliff:5, prev:-9, zone:zoneAt(0), roll:null, stop:0};
+let state = 'title', t = 0, clock = 0, frameAt = 0, y = 0, spin = 0, cam = 0, zoom = 1, pop = null, dust = [], best = load('omusubi-best', 0), turn = 0, ground = .42, fall = null, squash = 0, land = [];
+const HOLD = .5;
+function start(){ Object.assign(S, {n:0, score:0, close:9, x:0, from:0, cliff:5, zone:zoneAt(0), stop:0}); land = [[-12, 5, zoneAt(0)]]; addLand(); y = spin = 0; cam = 0; pop = null; dust = []; fall = null; $('title').hidden = $('over').hidden = true; $('msg').textContent = '金色の上で、タップして止める'; hud(); ready(); }
+const addLand = () => { const c = S.cliff, z = S.zone; land.push([c + JUMP - z, c + JUMP + runAt(S.n), zoneAt(S.n + 1)]); if (land.length > 4) land.shift(); }; // [左端, 右端, 金色の長さ]。zぶん手前からでも、ちょうど届く距離
+function ready(){ state = 'ready'; t = 0; turn = spin; S.from = S.x; S.roll = makeRoll(S.n, S.cliff - S.x); }
+function hud(){ $('count').textContent = S.n; $('score').textContent = S.score; $('best').textContent = best; }
+function tap(at = clock){
+  if (state !== 'roll') return; const tt = Math.max(0, t + (at - clock)), x = S.from + distAt(S.roll, tt), d = S.cliff - x; if (d < 0) return; S.x = x; stopAt(d);
+}
+function stopAt(d){
+  state = 'stop'; t = 0; S.stop = d; squash = 1; $('msg').textContent = ''; hiss(.12, .35, 900); if (navigator.vibrate) navigator.vibrate(d < .15 ? [20, 40, 20] : 12);
+  const ok = d <= S.zone; pop = {t:0, big:ok ? wordOf(d) : '届かない…', cm:`崖まで ${(d * 100).toFixed(d < .1 ? 1 : 0)}cm`, pts:ok ? pointOf(d) : 0, hot:ok && d < .15};
+  if (ok){ S.score += pointOf(d); S.close = Math.min(S.close, d); const k = d < .06 ? 4 : d < .15 ? 3 : d < .35 ? 2 : 1; for (let i = 0; i < k; i++) tone(440 * 2 ** ([0, 4, 7, 12][i] / 12), .22, 'triangle', .15, undefined, i * .07); } else tone(300, .4, 'triangle', .15, 150);
+  puff(S.x, 0, 12, 2); if (d < .15) puff(S.cliff, 0, 10, 1.2, true); hud();
+}
+function puff(x, y, n, v, rock){ if (calm) n = Math.ceil(n / 3); for (let i = 0; i < n; i++) dust.push({x:x + rnd(-.2, .2), y:y + rnd(0, .1), vx:rnd(-v, v) * (rock ? .3 : 1), vy:rock ? rnd(-.5, .5) : rnd(.3, v), r:rnd(.04, .12), t:0, rock}); }
+function drop(vx, vy){ state = 'fall'; t = 0; fall = {vx, vy}; tone(700, .8, 'sine', .16, 110); $('msg').textContent = ''; }
+function finish(){
+  state = 'over'; const top = S.score > best; if (top){ best = S.score; save('omusubi-best', best); } hud(); tone(120, .2, 'square', .06, 60);
+  const cm = S.close < 9 ? (S.close * 100).toFixed(S.close < .1 ? 1 : 0) : null;
+  $('result').textContent = `${S.score}点、${S.n}つの崖をこえた`; $('detail').textContent = (S.stop > S.zone ? '手前すぎて、届かなかった。' : '止めるのが、ちょっと遅かった。') + (cm ? `いちばんぎりぎりは${cm}cm。` : '') + (top ? '自己ベスト更新！' : '');
+  $('share').dataset.text = `ぎりぎりおむすび：${S.score}点、${S.n}つの崖をこえた。` + (cm ? `いちばんぎりぎりは崖まで${cm}cm` : ''); $('over').hidden = false;
+}
+function tick(dt){
+  clock += dt; t += dt; squash = Math.max(0, squash - dt * 4); if (pop && (pop.t += dt) > 1.3) pop = null;
+  if (state === 'ready' && t >= HOLD){ state = 'roll'; t -= HOLD; hiss(.15, .12, 500); }
+  if (state === 'roll'){ S.x = S.from + distAt(S.roll, t); spin = turn + (S.x - S.from) / R; if (S.x > S.cliff){ S.stop = 0; pop = {t:0, big:'あっ', cm:'', pts:0}; drop(S.roll.v + S.roll.a * t, 0); } }
+  else if (state === 'stop' && t > (S.stop < .15 ? .85 : .6)){ state = 'jump'; t = 0; S.from = S.x; turn = spin; tone(300, .25, 'sine', .14, 620); puff(S.x, 0, 6, 1.4); }
+  else if (state === 'jump'){
+    const q = Math.min(1, t / .6), ok = S.stop <= S.zone; S.x = S.from + JUMP * q; y = 4 * 1.25 * q * (1 - q); spin = turn + JUMP * q * 1.4 / R;
+    if (q >= 1){ y = 0; squash = 1; if (ok){ S.n++; S.cliff = land.at(-1)[1]; S.zone = zoneAt(S.n); addLand(); puff(S.x, 0, 10, 1.8); tone(170, .09, 'triangle', .2, 90); hud(); ready(); } else { S.x -= .1; tone(150, .1, 'square', .08, 80); drop(-1.2, 1.5); } }
+  } else if (state === 'fall'){ S.x += fall.vx * dt; fall.vy -= 16 * dt; y += fall.vy * dt; spin += fall.vx * dt * 2.4; if (t > .95) finish(); }
+  const tx = state === 'fall' || state === 'over' ? cam : S.x; cam = mix(cam, tx, 1 - Math.exp(-dt * 9)); zoom = mix(zoom, state === 'stop' && S.stop < .35 && !calm ? 1.35 : 1, 1 - Math.exp(-dt * 8));
+  ground = mix(ground, state === 'title' || state === 'over' ? .42 : .6, 1 - Math.exp(-dt * 7)); // カードが出ている間は、隠れないように地面を上げる
+  dust.forEach(p => { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= (p.rock ? 9 : 1.5) * dt; }); dust = dust.filter(p => p.t < (p.rock ? 1.2 : .6));
+}
+// ---- 絵 ----
+function hills(k, base, amp, col){ g.fillStyle = col; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W + 12; x += 12){ const u = x + cam * k * 60 + 900; g.lineTo(x, base - amp * (.5 + .3 * Math.sin(u * .006) + .2 * Math.sin(u * .017 + k * 9))); } g.lineTo(W + 12, H); g.fill(); }
+function rice(px, py, r){
+  g.save(); g.translate(px, py); const f = Math.cos(spin * 3 / 2) ** 2 * .06, sq = squash * .16; g.scale(1 + sq, 1 - sq); g.translate(0, -r * (1 - f)); g.rotate(spin); g.lineJoin = 'round';
+  const tri = k => { g.beginPath(); for (let i = 0; i < 3; i++){ const a = -Math.PI / 2 + i * Math.PI * 2 / 3; g.lineTo(Math.cos(a) * r * k, Math.sin(a) * r * k); } g.closePath(); };
+  tri(.62); g.fillStyle = g.strokeStyle = '#35193b'; g.lineWidth = r * .92; g.stroke(); g.strokeStyle = g.fillStyle = '#fffdf6'; g.lineWidth = r * .76; g.stroke(); g.fill();
+  g.fillStyle = '#23302c'; g.beginPath(); g.roundRect(-r * .34, r * .22, r * .68, r * .46, r * .06); g.fill();
+  const scared = state === 'fall' || state === 'stop' && (S.stop < .15 || S.stop > S.zone); g.fillStyle = '#35193b'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * r * .24, -r * .12, r * (scared ? .1 : .065), 0, 7); g.fill(); } if (scared){ g.fillStyle = '#fff'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * r * .24, -r * .12, r * .045, 0, 7); g.fill(); } }
+  g.strokeStyle = '#35193b'; g.lineWidth = r * .055; g.lineCap = 'round'; g.beginPath(); if (scared) g.ellipse(0, r * .08, r * .07, r * .09, 0, 0, 7); else g.arc(0, 0, r * .11, .3, Math.PI - .3); g.stroke(); g.fillStyle = '#ff8f7a88'; for (const e of [-1, 1]){ g.beginPath(); g.arc(e * r * .42, 0, r * .08, 0, 7); g.fill(); } g.restore();
+}
+function text(s, x, y, size, col){ g.font = `900 ${size}px "Hiragino Maru Gothic ProN","Yu Gothic UI",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = size * .26; g.strokeStyle = '#35193b'; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); }
+function draw(){
+  const bands = ['#ff7a4d','#ff8d54','#ffa25e','#ffb96c','#ffd083']; bands.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, H * i * .125, W, H); });
+  g.fillStyle = '#ffeab5'; g.beginPath(); g.arc(W * .7, H * .33, Math.min(W, H) * .14, 0, 7); g.fill();
+  hills(.12, H * (ground - .04), H * .13, '#d9586b'); hills(.3, H * (ground + .04), H * .12, '#a83f6b'); hills(.55, H * (ground + .15), H * .1, '#742d60');
+  const u = Math.min(W / 6.6, 135) * zoom, left = Math.min(W * .3, W / 2 - 60) + (zoom - 1) * W * .5, gy = H * ground, X = x => left + (x - cam) * u;
+  for (const [a, b, z] of land){
+    const x = X(a), w = (b - a) * u; if (x > W + 20 || x + w < -20) continue; g.fillStyle = '#4b2145'; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.lineTo(x + w - .18 * u, gy + 1.1 * u); g.lineTo(x + w - .06 * u, gy + 2 * u); g.lineTo(x + w - .5 * u, H + 9); g.lineTo(x + .5 * u, H + 9); g.lineTo(x + .1 * u, gy + 1.6 * u); g.lineTo(x + .2 * u, gy + .8 * u); g.fill();
+    g.fillStyle = '#5f2d55'; for (let i = 0; i < 3; i++){ const q = gy + (.55 + i * .7) * u; g.fillRect(Math.max(x + .4 * u, x + w * (.15 + i * .1)), q, w * .45, .07 * u); }
+    g.fillStyle = '#5d9b57'; g.fillRect(x, gy, w, .2 * u); g.fillStyle = '#ffc83d'; const zw = Math.min(z, b - a) * u; g.fillRect(x + w - zw, gy, zw, .2 * u); g.fillStyle = '#f0525f'; g.fillRect(x + w - .15 * u, gy, .15 * u, .2 * u);
+    g.strokeStyle = '#35193b'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, gy); g.lineTo(x + w, gy); g.stroke();
+    const px = x + w - zw; g.beginPath(); g.moveTo(px, gy); g.lineTo(px, gy - .62 * u); g.stroke(); g.fillStyle = '#fff4dc'; g.beginPath(); g.moveTo(px, gy - .62 * u); g.lineTo(px + .34 * u, gy - .5 * u); g.lineTo(px, gy - .38 * u); g.fill(); g.stroke();
+  }
+  if (state === 'stop' && S.stop > .03){ const a = X(S.x), b = X(S.cliff), q = gy + .42 * u; g.strokeStyle = '#fff4dc'; g.lineWidth = 3; g.beginPath(); g.moveTo(a, q - 7); g.lineTo(a, q + 7); g.moveTo(a, q); g.lineTo(b, q); g.moveTo(b, q - 7); g.lineTo(b, q + 7); g.stroke(); }
+  const shake = state === 'stop' && S.stop < .15 && !calm ? Math.sin(t * 60) * 2 * (1 - t) : 0; rice(X(S.x) + shake, gy - y * u, R * u);
+  for (const p of dust){ g.globalAlpha = p.rock ? 1 : .8 * (1 - p.t / .6); g.fillStyle = p.rock ? '#5f2d55' : '#fff4dc'; g.beginPath(); g.arc(X(p.x), gy - p.y * u, p.r * u * (p.rock ? .7 : 1 + p.t * 2), 0, 7); g.fill(); } g.globalAlpha = 1;
+  if (pop){ const k = calm ? 1 : 1 + .4 * Math.max(0, 1 - pop.t * 8); g.globalAlpha = clamp((1.3 - pop.t) * 4); text(pop.big, W / 2, H * .24, Math.min(40, W * .1) * k, pop.hot ? '#ffe066' : '#fff4dc'); if (pop.cm) text(pop.cm + (pop.pts ? `　+${pop.pts}` : ''), W / 2, H * .24 + 44, 21, '#fff4dc'); g.globalAlpha = 1; }
+}
+const _tick = tick; tick = dt => { frameAt = performance.now() / 1000; _tick(dt); };
+const press = e => { tap(clock + clamp(e.timeStamp / 1000 - frameAt, 0, .05)); sound(); }; // 音の準備より先に、触れた時刻で判定する
+cv.addEventListener('pointerdown', press);
+addEventListener('keydown', e => { if (e.code !== 'Space' || e.repeat || e.target.tagName === 'BUTTON' && state !== 'roll') return; e.preventDefault(); press(e); });
+$('play').onclick = $('again').onclick = e => { sound(); e.target.blur(); start(); };
+$('share').onclick = e => share(e.target.dataset.text, e.target);
+land = [[-12, 5, 1.9], [6.5, 11.9, 1.8]]; S.x = 0; hud(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
